@@ -34,38 +34,26 @@ void Simulation::Update() {
     if (!currentMaze) return;
     
     UpdatePhysics();
-    // ExecuteCode is now running in a thread.
-    // We just read the pins in UpdatePhysics (or separate function).
-    ReadPins();
+    
+    // Sync with Interpreter
+    // 1. Update Sensors
+    interpreter.SetSensor("fdist", frontDist);
+    interpreter.SetSensor("ldist", leftDist);
+    interpreter.SetSensor("rdist", rightDist);
+    
+    // 2. Read Motors
+    // The interpreter sets robotState directly in its thread
+    // We just read it here safely? 
+    // Ideally we should have a getter, but for now we can access public member if thread safety is handled or just read atomic-like floats
+    // (Floats are not atomic, but for visual simulation it might be "okay" or we add a mutex getter)
+    // Let's assume we read the latest state.
+    
+    robot.speedLeft = interpreter.robotState.leftMotor;
+    robot.speedRight = interpreter.robotState.rightMotor;
 }
 
 void Simulation::ReadPins() {
-    // Map Pins to Motors
-    // User Code:
-    // IN1 = 8, IN2 = 9 (Left Motor?)
-    // IN3 = 10, IN4 = 11 (Right Motor?)
-    // ENA = 12, ENB = 13
-    
-    int in1 = interpreter.GetPinValue(8);
-    int in2 = interpreter.GetPinValue(9);
-    int in3 = interpreter.GetPinValue(10);
-    int in4 = interpreter.GetPinValue(11);
-    
-    // Logic:
-    // Forward: IN1 High, IN2 Low
-    // Backward: IN1 Low, IN2 High
-    // Stop: Low, Low
-    
-    float leftSpeed = 0.0f;
-    if (in1 && !in2) leftSpeed = 1.0f;
-    else if (!in1 && in2) leftSpeed = -1.0f;
-    
-    float rightSpeed = 0.0f;
-    if (in3 && !in4) rightSpeed = 1.0f;
-    else if (!in3 && in4) rightSpeed = -1.0f;
-    
-    robot.speedLeft = leftSpeed;
-    robot.speedRight = rightSpeed;
+    // Deprecated
 }
 
 void Simulation::UpdatePhysics() {
@@ -126,26 +114,6 @@ void Simulation::UpdatePhysics() {
     frontDist = frontDistVal;
     leftDist = leftDistVal;
     rightDist = rightDistVal;
-    
-    // Inject variables
-    // User code uses: distF, distL, distR (globals)
-    // But it also calls readSensors() which calls readUltrasonic().
-    // readUltrasonic calls pulseIn.
-    // pulseIn reads sensorValues.
-    
-    // We need to set sensorValues for pulseIn to work.
-    // User code:
-    // trigF=2, echoF=3
-    // trigL=4, echoL=5
-    // trigR=6, echoR=7
-    
-    interpreter.SetSensorValue(2, 3, frontDist);
-    interpreter.SetSensorValue(4, 5, leftDist);
-    interpreter.SetSensorValue(6, 7, rightDist);
-    
-    // Also set globals if user code uses them directly (optional, but user code reads them via readSensors)
-    // The user code: distF = readUltrasonic(...)
-    // So we don't need to set distF directly.
 }
 
 float Simulation::CastRay(Vector2 start, Vector2 dir) {

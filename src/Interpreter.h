@@ -4,33 +4,46 @@
 #include <map>
 #include <memory>
 #include <functional>
+#include <atomic>
 #include <thread>
 #include <mutex>
-#include <atomic>
+
+// --- Lexer Types ---
 
 enum TokenType {
-    TOKEN_EOF, TOKEN_ID, TOKEN_NUMBER,
-    TOKEN_LBRACE, TOKEN_RBRACE, TOKEN_LPAREN, TOKEN_RPAREN,
-    TOKEN_LBRACKET, TOKEN_RBRACKET, TOKEN_SEMICOLON, TOKEN_COMMA, TOKEN_DOT,
-    TOKEN_ASSIGN, TOKEN_LT, TOKEN_GT, TOKEN_IF, TOKEN_ELSE,
-    TOKEN_INT, TOKEN_FLOAT, TOKEN_LONG, TOKEN_BOOL, TOKEN_VOID,
-    TOKEN_CONST, TOKEN_ENUM, TOKEN_STRUCT, TOKEN_RETURN,
-    TOKEN_WHILE, TOKEN_DO, TOKEN_FOR, TOKEN_PILE,
-    TOKEN_QUESTION, TOKEN_COLON,
-    TOKEN_AND, TOKEN_OR, TOKEN_NOT,
-    TOKEN_PLUS, TOKEN_MINUS, TOKEN_STAR, TOKEN_SLASH, TOKEN_MOD,
-    TOKEN_INC, TOKEN_DEC,
-    TOKEN_TRUE, TOKEN_FALSE, TOKEN_AMPERSAND
+    // End of File
+    TOKEN_EOF, 
+    
+    // Identifiers & Literals
+    TOKEN_ID, TOKEN_NUMBER, 
+    
+    // Symbols
+    TOKEN_LBRACE, TOKEN_RBRACE,     // { }
+    TOKEN_LPAREN, TOKEN_RPAREN,     // ( )
+    TOKEN_SEMICOLON, TOKEN_COMMA,   // ; ,
+    
+    // Operators
+    TOKEN_ASSIGN,                   // =
+    TOKEN_PLUS, TOKEN_MINUS,        // + -
+    TOKEN_STAR, TOKEN_SLASH,        // * /
+    TOKEN_GT, TOKEN_LT,             // > <
+    TOKEN_GE, TOKEN_LE,             // >= <=
+    TOKEN_EQ, TOKEN_NE,             // == !=
+    
+    // Keywords
+    TOKEN_INT,                      // int
+    TOKEN_IF, TOKEN_ELSE,           // if else
+    TOKEN_WHILE, TOKEN_DO, TOKEN_FOR, // while do for
+    TOKEN_RETURN                    // return
 };
 
 struct Token {
     TokenType type;
     std::string text;
-    float numberValue;
     int line;
 };
 
-// --- AST ---
+// --- AST Types ---
 
 struct Stmt;
 struct Expr;
@@ -49,6 +62,11 @@ struct Expr {
 // Statements
 struct BlockStmt : Stmt {
     std::vector<StmtPtr> statements;
+};
+
+struct VarDeclStmt : Stmt {
+    std::string name;
+    ExprPtr initializer;
 };
 
 struct IfStmt : Stmt {
@@ -74,20 +92,8 @@ struct ForStmt : Stmt {
     StmtPtr body;
 };
 
-struct ReturnStmt : Stmt {
-    ExprPtr value;
-};
-
 struct ExprStmt : Stmt {
     ExprPtr expression;
-};
-
-struct VarDeclStmt : Stmt {
-    std::string type;
-    std::string name;
-    ExprPtr initializer;
-    bool isArray = false;
-    ExprPtr arraySize;
 };
 
 // Expressions
@@ -102,15 +108,9 @@ struct UnaryExpr : Expr {
     ExprPtr right;
 };
 
-struct PostfixExpr : Expr {
-    ExprPtr left;
-    TokenType op;
-};
-
 struct LiteralExpr : Expr {
-    float numberVal;
-    bool boolVal;
-    bool isBool = false;
+    float value; // We'll store everything as float internally for simplicity, but enforce int for variables
+    bool isInt;
 };
 
 struct VariableExpr : Expr {
@@ -122,59 +122,15 @@ struct CallExpr : Expr {
     std::vector<ExprPtr> args;
 };
 
-struct MemberExpr : Expr {
-    ExprPtr object;
-    std::string member;
-};
-
-struct IndexExpr : Expr {
-    ExprPtr array;
-    ExprPtr index;
-};
-
 struct AssignExpr : Expr {
-    ExprPtr target;
+    std::string name;
     ExprPtr value;
 };
 
-// --- Definitions ---
-
-struct FunctionDef {
-    std::string name;
-    std::string returnType;
-    std::vector<std::pair<std::string, std::string>> parameters;
-    StmtPtr body;
-};
-
-struct StructDef {
-    std::string name;
-    std::map<std::string, std::string> members;
-};
-
-struct EnumDef {
-    std::string name;
-    std::map<std::string, int> values;
-};
-
-// --- Runtime Values ---
-
-enum ValueType { VAL_VOID, VAL_INT, VAL_FLOAT, VAL_BOOL, VAL_STRUCT, VAL_ARRAY, VAL_REF, VAL_PILE };
+// --- Runtime Types ---
 
 struct Value {
-    ValueType type = VAL_VOID;
-    int intVal = 0;
-    float floatVal = 0.0f;
-    bool boolVal = false;
-    std::string structName;
-    std::map<std::string, Value> members;
-    std::vector<Value> arrayElements;
-    std::vector<int> pileElements;
-    Value* refVal = nullptr;
-
-    Value() {}
-    Value(int v) : type(VAL_INT), intVal(v), floatVal((float)v) {}
-    Value(float v) : type(VAL_FLOAT), floatVal(v), intVal((int)v) {}
-    Value(bool v) : type(VAL_BOOL), boolVal(v), intVal(v), floatVal(v) {}
+    float val; // Simplified: everything is a number
 };
 
 // --- Interpreter ---
@@ -182,17 +138,22 @@ struct Value {
 class Interpreter {
 public:
     Interpreter();
-    ~Interpreter(); // Destructor to stop thread
+    ~Interpreter();
     
     void Load(const std::string& code);
-    void Start(); // Start execution thread
-    void Stop();  // Stop execution thread
+    void Start();
+    void Stop();
     bool IsRunning() const { return isRunning; }
     
-    int GetPinValue(int pin);
-    void SetPinValue(int pin, int value);
-    void SetSensorValue(int trigPin, int echoPin, float distance);
-    void SetVariable(const std::string& name, float value);
+    // Interface for Simulation
+    float GetSensor(const std::string& name);
+    void SetSensor(const std::string& name, float value);
+    
+    // Robot Actions (Output)
+    struct RobotState {
+        float leftMotor = 0;
+        float rightMotor = 0;
+    } robotState;
     
     std::function<void()> updateCallback;
 
@@ -204,24 +165,11 @@ private:
     // Threading
     std::atomic<bool> isRunning;
     std::thread executionThread;
-    std::mutex memoryMutex; // Protects globals, pins, sensors
+    std::mutex memoryMutex;
     
-    // Globals
-    std::map<std::string, Value> globals;
-    std::map<std::string, FunctionDef> functions;
-    std::map<std::string, StructDef> structs;
-    std::map<std::string, EnumDef> enums;
-    
-    std::map<int, int> pinValues;
-    std::map<int, float> sensorValues;
-    
-    struct StackFrame {
-        std::string functionName;
-        std::map<std::string, Value> locals;
-        bool returnHit = false;
-        Value returnValue;
-    };
-    std::vector<StackFrame> callStack;
+    // Environment
+    std::map<std::string, float> globals; // User variables (int only, but stored as float for simplicity)
+    std::map<std::string, float> sensors; // Reserved: fdist, ldist, rdist
     
     // Parsing
     void Tokenize();
@@ -230,28 +178,33 @@ private:
     bool Match(TokenType type);
     bool Check(TokenType type);
     
-    void ParseProgram();
-    void ParseGlobal();
+    std::vector<StmtPtr> ParseProgram();
     StmtPtr ParseStatement();
     StmtPtr ParseBlock();
+    StmtPtr ParseVarDecl();
+    StmtPtr ParseIf();
+    StmtPtr ParseWhile();
+    StmtPtr ParseDoWhile();
+    StmtPtr ParseFor();
+    StmtPtr ParseExprStmt();
+    
     ExprPtr ParseExpression();
     ExprPtr ParseAssignment();
-    ExprPtr ParseLogicalOr();
-    ExprPtr ParseLogicalAnd();
     ExprPtr ParseEquality();
     ExprPtr ParseRelational();
-    ExprPtr ParseSum();
-    ExprPtr ParseProduct();
+    ExprPtr ParseTerm();
+    ExprPtr ParseFactor();
     ExprPtr ParseUnary();
     ExprPtr ParsePrimary();
     
     // Execution
+    void Run();
     void Execute(StmtPtr stmt);
-    Value Evaluate(ExprPtr expr);
-    Value* GetLValue(ExprPtr expr); // Get pointer to value for assignment
+    float Evaluate(ExprPtr expr);
     
-    Value CreateDefaultValue(const std::string& type);
-    Value CallFunction(const std::string& name, const std::vector<Value>& args);
-    
-    void RunLoop(); // The thread loop
+    void Builtin_Forward();
+    void Builtin_Backward();
+    void Builtin_Left();
+    void Builtin_Right();
+    void Builtin_Stop();
 };
